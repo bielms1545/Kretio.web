@@ -36,9 +36,17 @@ function check<T>(res: { data: T | null; error: { message: string } | null }): T
   return res.data as T
 }
 
+// Nombre real de cada tabla en Postgres (prefijo diary_ para convivir con otras apps)
+const TABLE: Record<Table, string> = {
+  tasks: 'diary_tasks',
+  goals: 'diary_goals',
+  journal_entries: 'diary_journal_entries',
+  quotes: 'diary_quotes',
+}
+
 const supabaseBackend = (sb: SupabaseClient): Backend => ({
   async select<T>(table: Table, filters: Filter[] = []) {
-    let q = sb.from(table).select('*')
+    let q = sb.from(TABLE[table]).select('*')
     for (const f of filters) {
       if (f.op === 'eq') q = q.eq(f.col, f.val)
       else if (f.op === 'gte') q = q.gte(f.col, f.val)
@@ -48,17 +56,17 @@ const supabaseBackend = (sb: SupabaseClient): Backend => ({
     return check(await q) as T[]
   },
   async insert<T>(table: Table, row: Row) {
-    return check(await sb.from(table).insert(row).select().single()) as T
+    return check(await sb.from(TABLE[table]).insert(row).select().single()) as T
   },
   async update<T>(table: Table, id: string, patch: Row) {
-    return check(await sb.from(table).update(patch).eq('id', id).select().single()) as T
+    return check(await sb.from(TABLE[table]).update(patch).eq('id', id).select().single()) as T
   },
   async remove(table: Table, id: string) {
-    check(await sb.from(table).delete().eq('id', id))
+    check(await sb.from(TABLE[table]).delete().eq('id', id))
   },
   async upsertByDay<T>(table: Table, row: Row & { day: string }) {
     return check(
-      await sb.from(table).upsert(row, { onConflict: 'user_id,day' }).select().single(),
+      await sb.from(TABLE[table]).upsert(row, { onConflict: 'user_id,day' }).select().single(),
     ) as T
   },
 })
