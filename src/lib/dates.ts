@@ -36,3 +36,26 @@ export function greeting(now = new Date()): string {
   if (h < 21) return 'Buenas tardes'
   return 'Buenas noches'
 }
+
+/** 0 = lunes … 6 = domingo */
+export function weekday(day: string): number {
+  return (parseDay(day).getDay() + 6) % 7
+}
+
+/** Lunes de la semana del día dado */
+export function weekStart(day: string): string {
+  return addDays(day, -weekday(day))
+}
+
+const fmtDayMonth = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' })
+export function weekLabel(start: string): string {
+  return `${fmtDayMonth.format(parseDay(start))} – ${fmtDayMonth.format(parseDay(addDays(start, 6)))}`
+}
+
+export function addMonths(day: string, n: number): string {
+  const d = parseDay(day)
+  const target = new Date(d.getFullYear(), d.getMonth() + n, 1)
+  const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(d.getDate(), last))
+  return toDay(target)
+}

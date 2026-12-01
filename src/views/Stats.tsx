@@ -3,6 +3,8 @@ import { db } from '../lib/db'
 import { addDays, parseDay, shortDate, toDay } from '../lib/dates'
 import type { Goal, JournalEntry, Task } from '../lib/types'
 import { useAction } from '../lib/ui'
+import { useHabits } from '../lib/useHabits'
+import { completion, currentStreak } from '../lib/habits'
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 const fmt = (n: number | null, d = 1) => (n === null ? '–' : n.toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: d }))
@@ -13,6 +15,8 @@ export default function Stats() {
   const [entries, setEntries] = useState<JournalEntry[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [goals, setGoals] = useState<Goal[]>([])
+  const hab = useHabits(today)
+  const activeHabits = hab.habits.filter((h) => !h.archived)
 
   useEffect(() => {
     run(async () => {
@@ -130,6 +134,33 @@ export default function Stats() {
           })}
         </svg>
       </section>
+
+      {activeHabits.length > 0 && (
+        <section className="sec">
+          <h2 className="sec-title">
+            Hábitos · últimos 30 días <span className="count">racha</span>
+          </h2>
+          <ul className="list">
+            {activeHabits.map((h) => {
+              const pct = completion(h, hab.index.get(h.id), today, 30)
+              const streak = currentStreak(h, hab.index.get(h.id), today)
+              return (
+                <li key={h.id} className="item habit-stat">
+                  <span aria-hidden="true">{h.emoji}</span>
+                  <div className="item-body">
+                    <div className="item-title">{h.title}</div>
+                    <div className={'bar' + (pct === 100 ? ' full' : '')} style={{ marginTop: 6 }}>
+                      <i style={{ width: (pct ?? 0) + '%' }} />
+                    </div>
+                  </div>
+                  <span className="hs-pct">{pct === null ? '–' : pct + '%'}</span>
+                  <span className="hs-streak">🔥{streak}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
 
       <section className="sec">
         <h2 className="sec-title">Últimas 6 semanas</h2>

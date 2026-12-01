@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Goal, JournalEntry, Quote, Task } from './types'
+import { addDays as addDaysLocal } from './dates'
+import type { Goal, Habit, HabitLog, JournalEntry, Quote, Settings, Task, WeeklyReview } from './types'
 
 /**
  * Capa de datos. Dos backends con la misma interfaz:
@@ -7,7 +8,16 @@ import type { Goal, JournalEntry, Quote, Task } from './types'
  *  - Modo demo en localStorage (sin configurar nada, para probar la app)
  */
 
-type Table = 'tasks' | 'goals' | 'journal_entries' | 'quotes'
+type Table =
+  | 'tasks'
+  | 'goals'
+  | 'journal_entries'
+  | 'quotes'
+  | 'habits'
+  | 'habit_logs'
+  | 'weekly_reviews'
+  | 'settings'
+  | 'push_subscriptions'
 type Row = Record<string, unknown> & { id?: string }
 type Filter =
   | { op: 'eq'; col: string; val: unknown }
@@ -19,7 +29,8 @@ interface Backend {
   insert<T>(table: Table, row: Row): Promise<T>
   update<T>(table: Table, id: string, patch: Row): Promise<T>
   remove(table: Table, id: string): Promise<void>
-  upsertByDay<T>(table: Table, row: Row & { day: string }): Promise<T>
+  /** Inserta o actualiza usando las columnas únicas indicadas (además de user_id en Supabase) */
+  upsert<T>(table: Table, row: Row, conflict: string[]): Promise<T>
 }
 
 // ───────────────────────── Supabase ─────────────────────────
@@ -42,6 +53,11 @@ const TABLE: Record<Table, string> = {
   goals: 'diary_goals',
   journal_entries: 'diary_journal_entries',
   quotes: 'diary_quotes',
+  habits: 'diary_habits',
+  habit_logs: 'diary_habit_logs',
+  weekly_reviews: 'diary_weekly_reviews',
+  settings: 'diary_settings',
+  push_subscriptions: 'diary_push_subscriptions',
 }
 
 const supabaseBackend = (sb: SupabaseClient): Backend => ({
@@ -64,9 +80,9 @@ const supabaseBackend = (sb: SupabaseClient): Backend => ({
   async remove(table: Table, id: string) {
     check(await sb.from(TABLE[table]).delete().eq('id', id))
   },
-  async upsertByDay<T>(table: Table, row: Row & { day: string }) {
+  async upsert<T>(table: Table, row: Row, conflict: string[]) {
     return check(
-      await sb.from(TABLE[table]).upsert(row, { onConflict: 'user_id,day' }).select().single(),
+      await sb.from(TABLE[table]).upsert(row, { onConflict: conflict.join(',') }).select().single(),
     ) as T
   },
 })
@@ -75,14 +91,26 @@ const supabaseBackend = (sb: SupabaseClient): Backend => ({
 const LS_KEY = 'diario-demo-v1'
 type Store = Record<Table, Row[]>
 
+const emptyStore = (): Store => ({
+  tasks: [],
+  goals: [],
+  journal_entries: [],
+  quotes: [],
+  habits: [],
+  habit_logs: [],
+  weekly_reviews: [],
+  settings: [],
+  push_subscriptions: [],
+})
+
 function loadStore(): Store {
   try {
     const raw = localStorage.getItem(LS_KEY)
-    if (raw) return JSON.parse(raw) as Store
+    if (raw) return { ...emptyStore(), ...(JSON.parse(raw) as Partial<Store>) }
   } catch {
     /* almacenamiento no disponible: se usa memoria */
   }
-  return { tasks: [], goals: [], journal_entries: [], quotes: [] }
+  return emptyStore()
 }
 let store = loadStore()
 function save() {
@@ -123,8 +151,8 @@ const localBackend: Backend = {
     store[table] = store[table].filter((x) => x.id !== id)
     save()
   },
-  async upsertByDay<T>(table: Table, row: Row & { day: string }) {
-    const r = store[table].find((x) => x.day === row.day)
+  async upsert<T>(table: Table, row: Row, conflict: string[]) {
+    const r = store[table].find((x) => conflict.every((c) => c === 'user_id' || x[c] === row[c]))
     if (r) {
       Object.assign(r, row)
       save()
@@ -189,7 +217,7 @@ export const db = {
   },
   saveEntry(e: JournalEntry) {
     const { id: _id, ...rest } = e
-    return be.upsertByDay<JournalEntry>('journal_entries', { ...rest, updated_at: new Date().toISOString() })
+    return be.upsert<JournalEntry>('journal_entries', { ...rest, updated_at: new Date().toISOString() }, ['user_id', 'day'])
   },
 
   // Frases
@@ -207,6 +235,49 @@ export const db = {
     const current = await be.select<Quote>('quotes', [{ op: 'eq', col: 'pinned', val: true }])
     for (const q of current) if (q.id !== id) await be.update('quotes', q.id, { pinned: false })
     if (id) await be.update('quotes', id, { pinned: true })
+  },
+}
+
+// ───────── v2: hábitos, revisión semanal, ajustes, push ─────────
+export const db2 = {
+  async habits() {
+    return (await be.select<Habit>('habits')).sort((a, b) => a.created_at.localeCompare(b.created_at))
+  },
+  addHabit: (h: Pick<Habit, 'title' | 'emoji' | 'days'>) => be.insert<Habit>('habits', { ...h, archived: false }),
+  updateHabit: (id: string, patch: Partial<Habit>) => be.update<Habit>('habits', id, patch),
+  deleteHabit: async (id: string) => {
+    await be.remove('habits', id)
+    if (isDemo) for (const l of await be.select<HabitLog>('habit_logs', [{ op: 'eq', col: 'habit_id', val: id }])) await be.remove('habit_logs', l.id)
+  },
+  habitLogsBetween: (from: string, to: string) =>
+    be.select<HabitLog>('habit_logs', [
+      { op: 'gte', col: 'day', val: from },
+      { op: 'lte', col: 'day', val: to },
+    ]),
+  logHabit: (habit_id: string, day: string) => be.insert<HabitLog>('habit_logs', { habit_id, day }),
+  unlogHabit: (logId: string) => be.remove('habit_logs', logId),
+
+  async review(weekStart: string) {
+    return (await be.select<WeeklyReview>('weekly_reviews', [{ op: 'eq', col: 'week_start', val: weekStart }]))[0] ?? null
+  },
+  saveReview(r: WeeklyReview) {
+    const { id: _id, ...rest } = r
+    return be.upsert<WeeklyReview>('weekly_reviews', { ...rest, updated_at: new Date().toISOString() }, ['user_id', 'week_start'])
+  },
+  async entriesOn(days: string[]) {
+    const rows = await Promise.all(days.map((d) => be.select<JournalEntry>('journal_entries', [{ op: 'eq', col: 'day', val: d }])))
+    return rows.flat()
+  },
+
+  async settings(): Promise<Settings | null> {
+    return (await be.select<Settings>('settings'))[0] ?? null
+  },
+  saveSettings: (s: Settings) => be.upsert<Settings>('settings', { ...s, updated_at: new Date().toISOString() }, ['user_id']),
+  savePushSubscription: (sub: { endpoint: string; p256dh: string; auth: string; user_agent: string }) =>
+    be.upsert('push_subscriptions', sub, ['endpoint']),
+  async deletePushSubscription(endpoint: string) {
+    const rows = await be.select<{ id: string }>('push_subscriptions', [{ op: 'eq', col: 'endpoint', val: endpoint }])
+    for (const r of rows) await be.remove('push_subscriptions', r.id)
   },
 }
 
@@ -234,4 +305,9 @@ async function seed(today: string) {
   })
   await db.pinQuote(q.id)
   await db.addQuote({ text: 'No es que tengamos poco tiempo, es que perdemos mucho.', author: 'Séneca' })
+  const read = await db2.addHabit({ title: 'Leer 20 minutos', emoji: '📚', days: [0, 1, 2, 3, 4, 5, 6] })
+  const gym = await db2.addHabit({ title: 'Entrenar', emoji: '💪', days: [0, 2, 4] })
+  await db2.addHabit({ title: 'Sin móvil la primera hora', emoji: '📵', days: [0, 1, 2, 3, 4, 5, 6] })
+  for (let i = 1; i <= 12; i++) await db2.logHabit(read.id, addDaysLocal(today, -i))
+  for (const i of [2, 4, 7, 9, 11]) await db2.logHabit(gym.id, addDaysLocal(today, -i))
 }

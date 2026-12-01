@@ -2,15 +2,18 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { isDemo, seedDemoIfEmpty, supabase } from './lib/db'
 import { toDay } from './lib/dates'
-import { IcDiary, IcGoals, IcQuotes, IcStats, IcToday } from './icons'
+import { IcDiary, IcGoals, IcHabits, IcQuotes, IcStats, IcToday } from './icons'
 import Today from './views/Today'
 import Goals from './views/Goals'
 import Journal from './views/Journal'
 import Quotes from './views/Quotes'
 import Stats from './views/Stats'
+import Habits from './views/Habits'
+import SettingsView from './views/SettingsView'
 
 const TABS: { key: string; label: string; icon: ReactNode }[] = [
   { key: 'hoy', label: 'Hoy', icon: <IcToday /> },
+  { key: 'habitos', label: 'Hábitos', icon: <IcHabits /> },
   { key: 'objetivos', label: 'Objetivos', icon: <IcGoals /> },
   { key: 'diario', label: 'Diario', icon: <IcDiary /> },
   { key: 'frases', label: 'Frases', icon: <IcQuotes /> },
@@ -19,7 +22,7 @@ const TABS: { key: string; label: string; icon: ReactNode }[] = [
 
 const tabFromHash = () => {
   const h = location.hash.replace('#', '')
-  return TABS.some((t) => t.key === h) ? h : 'hoy'
+  return TABS.some((t) => t.key === h) || h === 'ajustes' ? h : 'hoy'
 }
 
 export default function App() {
@@ -67,17 +70,12 @@ export default function App() {
           </div>
         )}
         {tab === 'hoy' && <Today goTo={goTo} />}
+        {tab === 'habitos' && <Habits />}
         {tab === 'objetivos' && <Goals />}
         {tab === 'diario' && <Journal />}
         {tab === 'frases' && <Quotes />}
         {tab === 'stats' && <Stats />}
-        {!isDemo && (
-          <p style={{ textAlign: 'center', marginTop: 24 }}>
-            <button type="button" className="btn ghost small" onClick={() => supabase!.auth.signOut()}>
-              Cerrar sesión
-            </button>
-          </p>
-        )}
+        {tab === 'ajustes' && <SettingsView />}
       </main>
       <nav className="nav" aria-label="Secciones">
         <div className="nav-inner">

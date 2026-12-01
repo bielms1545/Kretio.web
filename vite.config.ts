@@ -7,7 +7,11 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'push-handler.js'],
+      workbox: {
+        importScripts: ['push-handler.js'],
+        navigateFallbackDenylist: [/^\/push-handler\.js$/],
+      },
       manifest: {
         name: 'Diario',
         short_name: 'Diario',

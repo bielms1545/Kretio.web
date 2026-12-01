@@ -50,3 +50,39 @@ export const HORIZONS: { key: Horizon; label: string; short: string }[] = [
   { key: 'month', label: 'Este mes', short: 'MES' },
   { key: 'week', label: 'Esta semana', short: 'SEM' },
 ]
+
+export interface Habit {
+  id: string
+  title: string
+  emoji: string
+  /** Días en que toca: 0 = lunes … 6 = domingo */
+  days: number[]
+  archived: boolean
+  created_at: string
+}
+
+export interface HabitLog {
+  id: string
+  habit_id: string
+  day: string
+}
+
+export interface WeeklyReview {
+  id?: string
+  week_start: string
+  rating: number | null
+  wins: string
+  lessons: string
+  next_focus: string
+  updated_at?: string
+}
+
+export interface Settings {
+  timezone: string
+  morning_enabled: boolean
+  morning_time: string
+  evening_enabled: boolean
+  evening_time: string
+}
+
+export const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']

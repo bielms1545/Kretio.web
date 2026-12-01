@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { db } from '../lib/db'
-import { addDays, longDate, shortDate, toDay } from '../lib/dates'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { db, db2 } from '../lib/db'
+import { addDays, addMonths, longDate, shortDate, toDay } from '../lib/dates'
+import WeeklyReview from './WeeklyReview'
 import type { JournalEntry } from '../lib/types'
 import { useAction } from '../lib/ui'
 import { ChevronL, ChevronR } from '../icons'
@@ -22,12 +23,49 @@ const empty = (day: string): JournalEntry => ({
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
+type Mode = 'dia' | 'semana'
+
 export default function Journal() {
+  const [mode, setMode] = useState<Mode>(() => (new Date().getDay() === 0 ? 'semana' : 'dia'))
+  const toggle = (
+    <div className="segmented" role="tablist" aria-label="Vista del diario">
+      <button type="button" role="tab" aria-selected={mode === 'dia'} className={mode === 'dia' ? 'on' : ''} onClick={() => setMode('dia')}>
+        Día
+      </button>
+      <button type="button" role="tab" aria-selected={mode === 'semana'} className={mode === 'semana' ? 'on' : ''} onClick={() => setMode('semana')}>
+        Revisión semanal
+      </button>
+    </div>
+  )
+  if (mode === 'semana')
+    return (
+      <>
+        <div className="head">
+          <div>
+            <div className="sub">Mira la semana con perspectiva</div>
+            <h1>Diario</h1>
+          </div>
+        </div>
+        {toggle}
+        <WeeklyReview />
+      </>
+    )
+  return <DayJournal toggle={toggle} />
+}
+
+const LOOKBACK = [
+  { label: 'Hace un mes', months: -1 },
+  { label: 'Hace 6 meses', months: -6 },
+  { label: 'Hace un año', months: -12 },
+]
+
+function DayJournal({ toggle }: { toggle: ReactNode }) {
   const today = toDay()
   const run = useAction()
   const [day, setDay] = useState(today)
   const [entry, setEntry] = useState<JournalEntry>(empty(today))
   const [history, setHistory] = useState<JournalEntry[]>([])
+  const [memories, setMemories] = useState<{ label: string; entry: JournalEntry }[]>([])
   const [state, setState] = useState<SaveState>('idle')
   const dirty = useRef(false)
   const timer = useRef<number | undefined>(undefined)
@@ -49,6 +87,16 @@ export default function Journal() {
     setState('idle')
     run(() => db.entry(day)).then((e) => {
       if (alive) setEntry(e ?? empty(day))
+    })
+    const back = LOOKBACK.map((l) => ({ ...l, day: addMonths(day, l.months) }))
+    run(() => db2.entriesOn(back.map((b) => b.day))).then((rows) => {
+      if (!alive || !rows) return
+      setMemories(
+        back.flatMap((b) => {
+          const e = rows.find((r) => r.day === b.day)
+          return e && (e.notes || e.went_well || e.grateful || e.productivity) ? [{ label: b.label, entry: e }] : []
+        }),
+      )
     })
     return () => {
       alive = false
@@ -119,6 +167,8 @@ export default function Journal() {
         </span>
       </div>
 
+      {toggle}
+
       <div className="daynav">
         <button type="button" className="icon-btn" onClick={() => changeDay(addDays(day, -1))} aria-label="Día anterior">
           <ChevronL />
@@ -128,6 +178,16 @@ export default function Journal() {
           <ChevronR />
         </button>
       </div>
+
+      {memories.map((m) => (
+        <button key={m.label} type="button" className="memory" onClick={() => changeDay(m.entry.day)}>
+          <span className="memory-label">
+            {m.label} · {shortDate(m.entry.day)} {m.entry.mood ? MOODS[m.entry.mood - 1] : ''}
+            {m.entry.productivity ? ` · ${m.entry.productivity}/10` : ''}
+          </span>
+          <span className="memory-text">“{m.entry.notes || m.entry.went_well || m.entry.grateful || 'Sin texto'}”</span>
+        </button>
+      ))}
 
       <section className="sec">
         <h2 className="sec-title">Evaluación</h2>

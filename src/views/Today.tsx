@@ -3,7 +3,9 @@ import { db } from '../lib/db'
 import { addDays, greeting, longDate, shortDate, toDay } from '../lib/dates'
 import { HORIZONS, type Goal, type Quote, type Task } from '../lib/types'
 import { CheckBox, Progress, useAction } from '../lib/ui'
-import { Arrow, Star, Trash, X } from '../icons'
+import { Arrow, IcSettings, Star, Trash, X } from '../icons'
+import { useHabits } from '../lib/useHabits'
+import { currentStreak, isScheduled } from '../lib/habits'
 
 const MAX_TOP = 3
 
@@ -19,6 +21,9 @@ export default function Today({ goTo }: { goTo: (tab: string) => void }) {
   const [title, setTitle] = useState('')
   const [isTop, setIsTop] = useState(false)
   const [goalId, setGoalId] = useState('')
+  const hab = useHabits(today)
+  const todaysHabits = hab.habits.filter((h) => !h.archived && isScheduled(h, today))
+  const habitsDone = todaysHabits.filter((h) => hab.index.get(h.id)?.has(today)).length
 
   const load = useCallback(async () => {
     await run(async () => {
@@ -135,9 +140,14 @@ export default function Today({ goTo }: { goTo: (tab: string) => void }) {
           <div className="sub">{longDate(today)}</div>
           <h1>{greeting()}.</h1>
         </div>
-        <span className="pill">
-          {doneCount}/{tasks.length} hechas
-        </span>
+        <div className="head-actions">
+          <span className="pill">
+            {doneCount}/{tasks.length} hechas
+          </span>
+          <button type="button" className="icon-btn" onClick={() => goTo('ajustes')} aria-label="Ajustes" title="Ajustes">
+            <IcSettings />
+          </button>
+        </div>
       </div>
 
       {/* Frase fijada */}
@@ -195,6 +205,28 @@ export default function Today({ goTo }: { goTo: (tab: string) => void }) {
         </h2>
         {top.length ? <ul className="list">{top.map(renderTask)}</ul> : <p className="empty">Marca con ★ hasta 3 tareas clave del día.</p>}
       </section>
+
+      {/* Hábitos de hoy */}
+      {todaysHabits.length > 0 && (
+        <section className="sec">
+          <h2 className="sec-title">
+            Hábitos de hoy <span className="count">{habitsDone}/{todaysHabits.length}</span>
+          </h2>
+          <div className="habit-chips">
+            {todaysHabits.map((h) => {
+              const done = hab.index.get(h.id)?.has(today) ?? false
+              const streak = currentStreak(h, hab.index.get(h.id), today)
+              return (
+                <button key={h.id} type="button" className={'habit-chip' + (done ? ' on' : '')} onClick={() => hab.toggle(h, today)} aria-pressed={done}>
+                  <span aria-hidden="true">{h.emoji}</span>
+                  <span className="hc-title">{h.title}</span>
+                  {streak > 0 && <span className="hc-streak">🔥{streak}</span>}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Resto */}
       <section className="sec">
